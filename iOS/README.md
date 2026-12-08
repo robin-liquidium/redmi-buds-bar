@@ -4,7 +4,7 @@ Native SwiftUI app for REDMI Buds 8 Pro, with direct Bluetooth LE control. No Xi
 
 ## Sideloading
 
-Future releases include an unsigned device IPA with the Control Center extension and checksums. You must sign it with your own identity and shared App Group; see [signing instructions](SIDELOADING.md). Existing v0.4.0 predates this release flow.
+Releases from 0.5.0 include an unsigned device IPA with the Control Center extension and checksums. You must sign it with your own identity and shared App Group; see [signing instructions](SIDELOADING.md).
 
 ## Features
 

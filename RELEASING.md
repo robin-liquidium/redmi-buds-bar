@@ -21,15 +21,7 @@ The final distribution step runs on a Mac with `gh`, `bun`, Homebrew, Swift, and
 
 ## Release sequence
 
-1. Update `release.json`; run tests, universal Mac packaging, `python3 script/package_ios.py`, website checks/build, and code review.
-2. Commit/push main, wait for CI, then tag the exact commit `vVERSION` and push the tag.
-3. The Release workflow creates a draft, builds and verifies the unsigned device IPA and Control Center extension with the tagged version/build, uploads the IPA and signing instructions, and submits the signed universal app ZIP. Its state and exact artifact are uploaded to the draft.
-4. While Apple says `In Progress`, the workflow returns without blocking a runner. The scheduled workflow retries every 20 minutes. `gh workflow run release.yml -f tag=vVERSION` resumes sooner.
-5. After app acceptance, it restores the same archive, staples and validates the app, makes the final Sparkle ZIP, creates the styled DMG, and submits that DMG separately.
-6. After DMG acceptance, it staples and validates it, signs the Sparkle archive/feed/release notes, uploads versioned and stable-name DMGs, checksums (including the IPA and signing guide), and notarization evidence, then publishes the release.
-7. Run `python3 script/finalize_release.py vVERSION` on Robin's Mac. It verifies signatures/checksums and the public IPA/extension, updates the feed and changelog, deploys the website, checks live bytes, updates the cask, and fetches it with Homebrew. This is part of the release skill, not an unattended GitHub Actions step.
-
-GitHub's scheduled workflows can be delayed or disabled after inactivity; manual dispatch remains available. Only one release may be in flight. Do not start the next version until distribution of the current one is complete.
+See `.agents/skills/redmi-buds-release/SKILL.md` for the full release runbook and `.github/workflows/release.yml` + `script/release.py` + `script/finalize_release.py` for the executable implementation. Only one release may be in flight; do not start the next version until distribution of the current one finishes.
 
 ## Interrupted or rejected notarization
 
