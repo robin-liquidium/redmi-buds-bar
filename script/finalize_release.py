@@ -73,7 +73,8 @@ def finalize(tag):
         if run('git', 'diff', '--cached', '--name-only', capture=True):
             run('git', 'commit', '-m', f'Publish {tag} changelog and signed update feed')
             run('git', 'push', 'origin', 'main')
-        run('bun', 'x', 'wrangler', 'deploy', cwd=ROOT / 'website')
+        run('bun', 'x', 'cf', 'build', cwd=ROOT / 'website')
+        run('bun', 'x', 'cf', 'deploy', '--prebuilt', '--force', cwd=ROOT / 'website')
         # Check exact bytes so stale deployment/cache cannot silently pass.
         for name in ['appcast.xml', 'releases.json']:
             command = ['curl', '--fail', '--silent', '--show-error', '--max-time', '60',
