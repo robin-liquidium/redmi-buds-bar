@@ -14,7 +14,7 @@ Use the current checkout if its origin is `robin-liquidium/redmi-buds-bar`. Othe
 ## Prepare
 
 1. Inspect git status and existing GitHub drafts/runs. Resume an existing release first. Never rebuild or resubmit an artifact Apple is already reviewing.
-2. Work from clean `main`, fetch and fast-forward. Preserve unrelated user changes. Verify `gh api user` is `robin-liquidium` and Cloudflare authentication is available with `cd website && bun x wrangler whoami`.
+2. Work from clean `main`, fetch and fast-forward. Preserve unrelated user changes. Verify `gh api user` is `robin-liquidium` and Cloudflare authentication is available with `cd website && bun x cf auth whoami`.
 3. Read changes since the latest public tag. Update `release.json` with a suitable semantic version, a strictly increasing integer build, today's date, and concise user-facing changes. Do not invent improvements. A tag must match the version exactly. Inspect existing public and draft builds before choosing the next build.
 4. Run `swift test`, `./script/package_app.sh --universal`, `python3 script/package_ios.py`, then `cd website && bun install --frozen-lockfile && bun run check && bun run build`. Use the autoreview skill if available for nontrivial code changes. Verify the macOS minimum and both architectures with `vtool` and `lipo`. Inspect UI when it changed; do not force the user's audio mode for packaging tests.
 5. Commit the release, push main, and wait for CI to pass on that commit. Tag `vVERSION` at that exact commit and push the tag. Do not move a published tag.
