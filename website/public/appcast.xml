@@ -9,6 +9,15 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Signed updates for Redmi Buds Bar.</description>
         <language>en</language>
         <item>
+            <title>0.6.0</title>
+            <pubDate>Sat, 19 Dec 2026 20:58:31 +0000</pubDate>
+            <sparkle:version>9</sparkle:version>
+            <sparkle:shortVersionString>0.6.0</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul><li>Rewrite the Mac app in pure AppKit with a headless Bluetooth watcher and event-driven connect/disconnect notifications for ~6x lower idle memory (~2.9 MB), zero idle wakeups, and a 3.7x smaller app bundle.</li><li>Replace Sparkle.framework with a lightweight native Ed25519 appcast updater and a top-right update indicator when a new release is available.</li><li>Add HUAWEI FreeBuds SE 4 ANC support with battery levels, noise control, ANC strength, gesture assignments, equalizer presets, and 10-band custom EQ.</li><li>Refine the menu bar controls with a cleaner header, top-right settings gear, inline ANC strength picker, aspect-fill artwork, and zero layout shifts when switching modes.</li></ul>]]></description>
+            <enclosure url="https://github.com/robin-liquidium/redmi-buds-bar/releases/download/v0.6.0/RedmiBudsBar-0.6.0.zip" length="1193995" type="application/octet-stream" sparkle:edSignature="DEZNwP5BzzyCC9sNLcdh12H5hy9IY0R2BVNZPEStwmNIFk0zuNwOvm8rG++Kuf5OEiba3VdIlQdasLvKpoR/DA=="/>
+        </item>
+        <item>
             <title>0.5.0</title>
             <pubDate>Fri, 09 Oct 2026 16:06:37 +0000</pubDate>
             <sparkle:version>8</sparkle:version>
@@ -26,18 +35,9 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
             <description><![CDATA[<ul><li>Check, download and install official REDMI Buds 8 Pro firmware from the Mac without a Xiaomi account.</li><li>Use the native macOS menu window and background while keeping the familiar battery, noise and playback controls.</li><li>Release idle control connections so Mac and iPhone controls can take turns without disconnecting audio.</li><li>Add the iPhone app source with direct noise controls, Control Center cycling, diagnostics and firmware updates.</li></ul>]]></description>
             <enclosure url="https://github.com/robin-liquidium/redmi-buds-bar/releases/download/v0.4.0/RedmiBudsBar-0.4.0.zip" length="2003686" type="application/octet-stream" sparkle:edSignature="nSkCO5iGGzyuSrgBFRaQtPLcXzgH0kUwPoQcKeSF6SB9hJ4MEtxux3cWghQuyC5V06LYiqEZYUIH0XkKO117AA=="/>
         </item>
-        <item>
-            <title>0.3.0</title>
-            <pubDate>Thu, 10 Sep 2026 10:24:28 +0000</pubDate>
-            <sparkle:version>6</sparkle:version>
-            <sparkle:shortVersionString>0.3.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<ul><li>Control music from the menu bar with artwork, track and artist details, and the source app.</li><li>Play, pause, skip tracks, return to the previous track, and seek without opening the music app.</li><li>Keep playback controls visually steady when pausing or resuming.</li><li>Reduce background resource use by loading controls on demand, releasing closed views and media caches, and reusing appropriately sized artwork.</li></ul>]]></description>
-            <enclosure url="https://github.com/robin-liquidium/redmi-buds-bar/releases/download/v0.3.0/RedmiBudsBar-0.3.0.zip" length="1819945" type="application/octet-stream" sparkle:edSignature="NFP9jHcc+qbO2Ox+x18vr04R4aURvsBd9NvK3bCoYXLgSwyjRtUYQnwQS0cFcwnxFsjCS/dXbfyuJR9t3ytNAA=="/>
-        </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: b0vsgNzMbV9OptH2S3QdJi/WsmzwqBM0JX/3MTbL0siAl+4s+h7wdZf7xdKnjs9U77QE4ThPT71fmpW4AfOICQ==
-length: 4001
+edSignature: lNZWMlK2FcAK4y2NJfNY6Lz6tWIT4IhhCGUX4ue4C/kVnkODFpF+JA0N7FYX2cAcBlRwhjtGCA+l0vXF2uysCg==
+length: 4273
 -->
