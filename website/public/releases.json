@@ -1,5 +1,13 @@
 [
   {
+    "version": "0.6.1",
+    "build": 10,
+    "date": "2026-12-19",
+    "changes": [
+      "Switch the macOS DMG installer to a minimal drag-to-Applications layout matching Dayline."
+    ]
+  },
+  {
     "version": "0.6.0",
     "build": 9,
     "date": "2026-12-19",

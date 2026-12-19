@@ -9,6 +9,15 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <description>Signed updates for Redmi Buds Bar.</description>
         <language>en</language>
         <item>
+            <title>0.6.1</title>
+            <pubDate>Sat, 19 Dec 2026 22:44:05 +0000</pubDate>
+            <sparkle:version>10</sparkle:version>
+            <sparkle:shortVersionString>0.6.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <description><![CDATA[<ul><li>Switch the macOS DMG installer to a minimal drag-to-Applications layout matching Dayline.</li></ul>]]></description>
+            <enclosure url="https://github.com/robin-liquidium/redmi-buds-bar/releases/download/v0.6.1/RedmiBudsBar-0.6.1.zip" length="1194008" type="application/octet-stream" sparkle:edSignature="3fnv7OGHK2yI1CuzRzGCjw7NVvdKGhHjtpCszSugo7y6/prTA5jpNbo4KtH9v7nhBZv3po1UuhEtwnddTZBJBA=="/>
+        </item>
+        <item>
             <title>0.6.0</title>
             <pubDate>Sat, 19 Dec 2026 20:58:31 +0000</pubDate>
             <sparkle:version>9</sparkle:version>
@@ -26,18 +35,9 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
             <description><![CDATA[<ul><li>Keep pending Mac control connections after a timeout to prevent duplicate attempts, with clear recovery instructions.</li><li>Configure earbud gestures, noise-mode cycling, EQ and supported feature settings on Mac and iPhone, with independent readback after changes.</li><li>Add ear tip fit testing and find-earbud sound controls.</li><li>Provide an unsigned iPhone IPA with Control Center controls and instructions for signing it yourself.</li></ul>]]></description>
             <enclosure url="https://github.com/robin-liquidium/redmi-buds-bar/releases/download/v0.5.0/RedmiBudsBar-0.5.0.zip" length="2194333" type="application/octet-stream" sparkle:edSignature="IKVF3kHSF9m2H1hj2z9QD1XpiJxl8sF1ZhKcuGMbR2tvMPXXN1SE1qLT5cq7fl74gvZtUD8xHNCrXDSp68UmAQ=="/>
         </item>
-        <item>
-            <title>0.4.0</title>
-            <pubDate>Thu, 08 Oct 2026 07:16:49 +0000</pubDate>
-            <sparkle:version>7</sparkle:version>
-            <sparkle:shortVersionString>0.4.0</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <description><![CDATA[<ul><li>Check, download and install official REDMI Buds 8 Pro firmware from the Mac without a Xiaomi account.</li><li>Use the native macOS menu window and background while keeping the familiar battery, noise and playback controls.</li><li>Release idle control connections so Mac and iPhone controls can take turns without disconnecting audio.</li><li>Add the iPhone app source with direct noise controls, Control Center cycling, diagnostics and firmware updates.</li></ul>]]></description>
-            <enclosure url="https://github.com/robin-liquidium/redmi-buds-bar/releases/download/v0.4.0/RedmiBudsBar-0.4.0.zip" length="2003686" type="application/octet-stream" sparkle:edSignature="nSkCO5iGGzyuSrgBFRaQtPLcXzgH0kUwPoQcKeSF6SB9hJ4MEtxux3cWghQuyC5V06LYiqEZYUIH0XkKO117AA=="/>
-        </item>
     </channel>
 </rss>
 <!-- sparkle-signatures:
-edSignature: lNZWMlK2FcAK4y2NJfNY6Lz6tWIT4IhhCGUX4ue4C/kVnkODFpF+JA0N7FYX2cAcBlRwhjtGCA+l0vXF2uysCg==
-length: 4273
+edSignature: JIpSMgG0lGZhG2XvqtFHfTn3a6GUtgWgxgBAKFMHv4TT4QyoxRCh2FfPQBAzRJt6wJec+K5tH791C6+cm0OyDQ==
+length: 3909
 -->
