@@ -35,7 +35,7 @@ For `_rejected`, inspect `xcrun notarytool log ID` and fix the actual issue. Nev
 
 `./script/package_app.sh --universal` makes an ad-hoc development bundle in `outputs/`. Set `SIGNING_IDENTITY` to the Developer ID identity for distribution signing. The script embeds and signs Sparkle inside out.
 
-`./script/package_dmg.sh` packages the existing bundle using `Resources/DMGBackground.svg`, rendered into a multi-resolution TIFF at 1× and 2× for crisp Retina text. It does not notarize by itself. The release workflow notarizes and staples both artifacts.
+`./script/package_dmg.sh` packages the existing bundle using `Resources/DMGBackground.svg`, rendered into a multi-resolution TIFF at 1× and 2× for crisp Retina artwork. It does not notarize by itself. The release workflow notarizes and staples both artifacts.
 
 `python3 script/package_ios.py` builds `outputs/RedmiBuds-VERSION-unsigned.ipa` and `outputs/iOS-Sideloading.md`. This is a physical iOS Release build containing both the app and controls extension. `script/verify_ios_package.py` rejects simulator executables, missing controls, mismatched metadata, signatures and provisioning profiles. All public assets are checksummed. Sideloading requires the user's own signing and App Group provisioning; see [iOS signing instructions](iOS/SIDELOADING.md). Never upload private development profiles or claim that unsigned packaging proves a successful sideload.
 

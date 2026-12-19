@@ -10,7 +10,14 @@ final class AppcastUpdaterTests: XCTestCase {
             .deletingLastPathComponent()
             .deletingLastPathComponent()
         let feedURL = root.appendingPathComponent("website/public/appcast.xml")
+        let releasesURL = root.appendingPathComponent("website/public/releases.json")
         let data = try Data(contentsOf: feedURL)
+        struct PublishedRelease: Decodable {
+            let version: String
+            let build: Int
+        }
+        let published = try JSONDecoder().decode([PublishedRelease].self, from: Data(contentsOf: releasesURL))
+        let expected = try XCTUnwrap(published.first)
         let publicKey = "lqc2rvxIT5NqCBGRHfjswstRg3cepOzdWfnY40e6FyM="
 
         guard let verifiedXML = AppcastVerifier.verifiedFeedBytes(data, publicKeyBase64: publicKey) else {
@@ -21,11 +28,11 @@ final class AppcastUpdaterTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(items.count, 3)
         let latest = AppcastParser.latestEligibleItem(
             in: items,
-            currentBuild: 7,
+            currentBuild: expected.build - 1,
             osVersion: OperatingSystemVersion(majorVersion: 14, minorVersion: 0, patchVersion: 0)
         )
-        XCTAssertEqual(latest?.build, 8)
-        XCTAssertEqual(latest?.shortVersion, "0.5.0")
+        XCTAssertEqual(latest?.build, expected.build)
+        XCTAssertEqual(latest?.shortVersion, expected.version)
         XCTAssertEqual(latest?.downloadURL.pathExtension, "zip")
         XCTAssertFalse(latest?.releaseNotes.contains("<li>") ?? true)
         XCTAssertTrue(latest?.releaseNotes.contains("• ") ?? false)

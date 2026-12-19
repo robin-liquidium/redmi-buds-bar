@@ -1,11 +1,8 @@
 {
-  "version": "0.6.0",
-  "build": 9,
+  "version": "0.6.1",
+  "build": 10,
   "date": "2026-12-19",
   "changes": [
-    "Rewrite the Mac app in pure AppKit with a headless Bluetooth watcher and event-driven connect/disconnect notifications for ~6x lower idle memory (~2.9 MB), zero idle wakeups, and a 3.7x smaller app bundle.",
-    "Replace Sparkle.framework with a lightweight native Ed25519 appcast updater and a top-right update indicator when a new release is available.",
-    "Add HUAWEI FreeBuds SE 4 ANC support with battery levels, noise control, ANC strength, gesture assignments, equalizer presets, and 10-band custom EQ.",
-    "Refine the menu bar controls with a cleaner header, top-right settings gear, inline ANC strength picker, aspect-fill artwork, and zero layout shifts when switching modes."
+    "Switch the macOS DMG installer to a minimal drag-to-Applications layout matching Dayline."
   ]
 }

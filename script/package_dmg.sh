@@ -7,14 +7,14 @@ DMG="$PWD/outputs/RedmiBudsBar-$VERSION.dmg"
 STAGE="$(mktemp -d)"
 ARTWORK="$(mktemp -d)"
 trap 'rm -rf "$STAGE" "$ARTWORK"' EXIT
-# Render the vector source at each display scale; never upscale raster text.
+# Render the vector source at each display scale for crisp Retina artwork.
 python3 - "$ARTWORK" <<'PYCODE'
 import sys, xml.etree.ElementTree as ET
 from pathlib import Path
 for scale in (1, 2):
     svg = ET.parse('Resources/DMGBackground.svg')
     svg.getroot().set('width', str(640 * scale))
-    svg.getroot().set('height', str(400 * scale))
+    svg.getroot().set('height', str(320 * scale))
     svg.write(Path(sys.argv[1]) / f'background@{scale}x.svg')
 PYCODE
 for scale in 1 2; do
@@ -25,10 +25,10 @@ tiffutil -cathidpicheck "$ARTWORK/background@1x.png" "$ARTWORK/background@2x.png
 ditto outputs/RedmiBudsBar.app "$STAGE/RedmiBudsBar.app"
 rm -f "$DMG"
 create-dmg --volname 'Redmi Buds Bar' --volicon Resources/AppIcon.icns \
-  --background "$ARTWORK/background.tiff" --window-pos 200 120 --window-size 640 440 \
-  --icon-size 112 --text-size 14 --icon RedmiBudsBar.app 160 200 \
+  --background "$ARTWORK/background.tiff" --window-pos 200 120 --window-size 640 390 \
+  --icon-size 112 --text-size 14 --icon RedmiBudsBar.app 160 160 \
   --icon .background 160 1000 --icon .VolumeIcon.icns 480 1000 \
-  --hide-extension RedmiBudsBar.app --app-drop-link 480 200 --filesystem APFS \
+  --hide-extension RedmiBudsBar.app --app-drop-link 480 160 --filesystem APFS \
   "$DMG" "$STAGE"
 codesign --force --timestamp --sign "$SIGNING_IDENTITY" "$DMG"
 codesign --verify --strict "$DMG"
