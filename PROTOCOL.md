@@ -1,5 +1,7 @@
 # REDMI Buds 8 Pro — macOS control findings
 
+Huawei FreeBuds SE 4 ANC uses a separate protocol; see [Huawei findings](HUAWEI_PROTOCOL.md). The Xiaomi commands below are never sent to Huawei devices.
+
 Verified on 9 September 2026 with the user's Chinese-market REDMI Buds 8 Pro, already paired and connected to this Mac.
 
 ## Result

@@ -1,149 +1,348 @@
 import Foundation
-import Combine
 import IOBluetooth
 
-/// All transport callbacks and published state live on the main run loop.
-public final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMMChannelDelegate {
-    @Published public private(set) var status = "Looking for your buds…"
-    @Published public private(set) var connected = false
-    @Published public private(set) var bluetoothConnected = false
-    @Published public private(set) var controlConnectionTimedOut = false
-    @Published public private(set) var noise: NoiseSetting?
-    @Published public private(set) var left: Battery?
-    @Published public private(set) var right: Battery?
-    @Published public private(set) var caseBattery: Battery?
-    @Published public private(set) var firmware = ""
-    @Published public private(set) var peerFirmware: String?
-    @Published public private(set) var productID: UInt16?
-    @Published public private(set) var changing = false
-    @Published public private(set) var updatingFirmware = false
-    @Published public private(set) var earbudSettings: EarbudSettings?
-    @Published public private(set) var lastError: String?
+/// All transport callbacks and state updates live on the main run loop.
+public final class BudsController: NSObject, IOBluetoothRFCOMMChannelDelegate {
+    public private(set) var status = "Looking for your buds…" { didSet { if status != oldValue { notify() } } }
+    public private(set) var connected = false { didSet { if connected != oldValue { notify() } } }
+    public private(set) var bluetoothConnected = false { didSet { if bluetoothConnected != oldValue { notify() } } }
+    public private(set) var controlConnectionTimedOut = false { didSet { if controlConnectionTimedOut != oldValue { notify() } } }
+    public private(set) var noise: NoiseSetting? { didSet { if noise != oldValue { notify() } } }
+    public private(set) var left: Battery? { didSet { if left != oldValue { notify() } } }
+    public private(set) var right: Battery? { didSet { if right != oldValue { notify() } } }
+    public private(set) var caseBattery: Battery? { didSet { if caseBattery != oldValue { notify() } } }
+    public private(set) var firmware = "" { didSet { if firmware != oldValue { notify() } } }
+    public private(set) var peerFirmware: String? { didSet { if peerFirmware != oldValue { notify() } } }
+    public private(set) var productID: UInt16? { didSet { if productID != oldValue { notify() } } }
+    public private(set) var changing = false { didSet { if changing != oldValue { notify() } } }
+    public private(set) var updatingFirmware = false { didSet { if updatingFirmware != oldValue { notify() } } }
+    public private(set) var earbudSettings: EarbudSettings? { didSet { if earbudSettings != oldValue { notify() } } }
+    public private(set) var model: EarbudModel = .redmiBuds8Pro { didSet { if model != oldValue { notify() } } }
+    public private(set) var availableModels: [EarbudModel] = [] { didSet { if availableModels != oldValue { notify() } } }
+    public private(set) var huaweiSettings = HuaweiSettings() { didSet { if huaweiSettings != oldValue { notify() } } }
+    public private(set) var lastError: String? { didSet { if lastError != oldValue { notify() } } }
     public var log: ((String) -> Void)?
     public var onNoise: ((NoiseSetting) -> Void)?
     public var onCommandComplete: ((Bool) -> Void)?
 
+    private var observers: [UUID: () -> Void] = [:]
+    private var suppressNotifications = false
+    private var pendingNotification = false
+
+    @discardableResult
+    public func addObserver(_ handler: @escaping () -> Void) -> UUID {
+        let token = UUID()
+        observers[token] = handler
+        return token
+    }
+
+    public func removeObserver(_ token: UUID) {
+        observers.removeValue(forKey: token)
+    }
+
+    private func notify() {
+        if suppressNotifications {
+            pendingNotification = true
+            return
+        }
+        for handler in observers.values {
+            handler()
+        }
+    }
+
+    private func batch(_ updates: () -> Void) {
+        let wasSuppressed = suppressNotifications
+        suppressNotifications = true
+        updates()
+        suppressNotifications = wasSuppressed
+        if !wasSuppressed && pendingNotification {
+            pendingNotification = false
+            notify()
+        }
+    }
+
     private var device: IOBluetoothDevice?
     private var channel: IOBluetoothRFCOMMChannel?
     private var decoder = PacketDecoder()
+    private var huaweiDecoder = HuaweiDecoder()
+    private var huaweiVerified = false
+    private var huaweiBusy = false
+    private var huaweiSession = UUID()
+    private var huaweiPending: (id: UUID, feature: HuaweiFeature, completion: (HuaweiPacket?) -> Void)?
     private var sequence: UInt8 = 0
-    private var timer: Timer?
+    private var connectNotification: IOBluetoothUserNotification?
+    private var disconnectNotifications: [ObjectIdentifier: IOBluetoothUserNotification] = [:]
+    private var activeRefreshTimer: Timer?
+    private var connectingWatchTimer: Timer?
+    private var retryTimer: Timer?
+    private var retryCount = 0
+    private var activeMonitoring = false
     private var timeout: Timer?
     private var queryTimeout: Timer?
     private var idleTimeout: Timer?
     private var connecting = false
     private var ancStrength: UInt8 = 19 // Initial value verified on this model; updated from actual reads.
     private var transparencyStrength: UInt8 = 0
-    private var refreshTicks = 0
-    private var connectionRetryTicks = 0
     private var stopped = false
     private var queue: [(opcode: UInt8, payload: [UInt8], timeout: TimeInterval, completion: (Packet?) -> Void)] = []
     private var pending: (opcode: UInt8, sequence: UInt8, completion: (Packet?) -> Void)?
     private var connectionWaiters: [CheckedContinuation<Void, Error>] = []
     private var frames = MMAFrameQueue()
     private var writingChunk: NSMutableData?
+    private var firmwareTargetAddress: String?
     private let pairedDevices: () -> [IOBluetoothDevice]
+    private let useSystemNotifications: Bool
 
     public override convenience init() {
-        self.init(pairedDevices: { IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? [] })
+        self.init(
+            pairedDevices: { IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? [] },
+            useSystemNotifications: true
+        )
     }
-    init(pairedDevices: @escaping () -> [IOBluetoothDevice]) {
+    init(pairedDevices: @escaping () -> [IOBluetoothDevice], useSystemNotifications: Bool = false) {
         self.pairedDevices = pairedDevices
+        self.useSystemNotifications = useSystemNotifications
         super.init()
     }
+
+    /// Enables or disables periodic 30-second state refreshes. Only enable while a controls
+    /// popover or window is actually visible so idle mode incurs zero timers or RFCOMM wakeups.
+    public func setActiveMonitoring(_ active: Bool) {
+        guard activeMonitoring != active else { return }
+        activeMonitoring = active
+        updateActiveRefreshTimer()
+    }
+
     public func start() {
         stopped = false
-        timer?.invalidate()
-        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            let wasBluetoothConnected = self.bluetoothConnected
-            self.updateBluetoothConnection()
-            guard !self.updatingFirmware else { return }
-            if (self.connected || self.connecting), self.device?.isConnected() != true {
-                self.disconnect("Buds disconnected"); return
-            }
-            guard !self.connecting else { return }
-            if self.connected {
-                self.refreshTicks += 1
-                if self.refreshTicks >= 15 { self.refreshTicks = 0; self.refresh() }
-            } else if !self.connecting {
-                self.connectionRetryTicks += 1
-                // Connect immediately on detection, but space failed attempts six seconds apart.
-                if (!wasBluetoothConnected && self.bluetoothConnected) || self.connectionRetryTicks >= 3 {
-                    self.connectionRetryTicks = 0
-                    self.connect()
-                }
-            }
+        retryCount = 0
+        retryTimer?.invalidate(); retryTimer = nil
+        if useSystemNotifications, connectNotification == nil {
+            connectNotification = IOBluetoothDevice.register(
+                forConnectNotifications: self,
+                selector: #selector(handleBluetoothConnect(_:device:))
+            )
         }
-        timer?.tolerance = 0.2
         connect()
     }
     public func stop() {
         guard !updatingFirmware else { return }
         stopped = true
-        timer?.invalidate(); timer = nil
-        disconnect("Disconnected")
-        bluetoothConnected = false
+        activeMonitoring = false
+        connectNotification?.unregister(); connectNotification = nil
+        for note in disconnectNotifications.values { note.unregister() }
+        disconnectNotifications.removeAll()
+        activeRefreshTimer?.invalidate(); activeRefreshTimer = nil
+        connectingWatchTimer?.invalidate(); connectingWatchTimer = nil
+        retryTimer?.invalidate(); retryTimer = nil
+        batch {
+            disconnect("Disconnected")
+            bluetoothConnected = false
+            availableModels = []
+        }
     }
     public func reconnect() {
         guard !updatingFirmware else { return }
         // Closing an opening channel does not reliably cancel it in bluetoothd.
         // Keep its delegate so a late success can finish the original attempt.
         if connecting, channel != nil, device?.isConnected() == true { return }
+        retryCount = 0
+        retryTimer?.invalidate(); retryTimer = nil
         disconnect("Reconnecting…")
         stopped = false
         connect()
     }
-    private func matchesBuds(_ device: IOBluetoothDevice) -> Bool {
-        if (device.name ?? "").localizedCaseInsensitiveContains("REDMI Buds 8 Pro") { return true }
-        guard let verified = UserDefaults.standard.string(forKey: "verifiedBudsAddress"), let address = device.addressString else { return false }
-        return address == verified
+
+    @objc private func handleBluetoothConnect(_ notification: IOBluetoothUserNotification, device connectedDevice: IOBluetoothDevice) {
+        guard !stopped, matchesBuds(connectedDevice) else { return }
+        log?("Bluetooth connected: \(connectedDevice.name ?? connectedDevice.addressString ?? "earbuds")")
+        trackDisconnect(for: connectedDevice)
+        retryCount = 0
+        retryTimer?.invalidate(); retryTimer = nil
+        updateBluetoothConnection()
+        guard !updatingFirmware, !connecting, !connected else { return }
+        connect()
     }
+
+    @objc private func handleBluetoothDisconnect(_ notification: IOBluetoothUserNotification, device disconnectedDevice: IOBluetoothDevice) {
+        let key = ObjectIdentifier(disconnectedDevice)
+        disconnectNotifications.removeValue(forKey: key)?.unregister()
+        guard !stopped else { return }
+        log?("Bluetooth disconnected: \(disconnectedDevice.name ?? disconnectedDevice.addressString ?? "earbuds")")
+        let nextDevice = updateBluetoothConnection()
+        guard !updatingFirmware else { return }
+        if disconnectedDevice == device || device?.isConnected() != true {
+            retryTimer?.invalidate(); retryTimer = nil
+            disconnect("Buds disconnected")
+            if nextDevice != nil {
+                connect()
+            }
+        }
+    }
+
+    private func trackDisconnect(for btDevice: IOBluetoothDevice) {
+        guard useSystemNotifications else { return }
+        let key = ObjectIdentifier(btDevice)
+        guard disconnectNotifications[key] == nil else { return }
+        if let note = btDevice.register(
+            forDisconnectNotification: self,
+            selector: #selector(handleBluetoothDisconnect(_:device:))
+        ) {
+            disconnectNotifications[key] = note
+        }
+    }
+
+    private func updateActiveRefreshTimer() {
+        activeRefreshTimer?.invalidate()
+        activeRefreshTimer = nil
+        guard activeMonitoring, connected, !stopped, !updatingFirmware else { return }
+        let timer = Timer(timeInterval: 30, repeats: true) { [weak self] _ in
+            guard let self, self.activeMonitoring, self.connected, !self.updatingFirmware else { return }
+            self.refresh()
+        }
+        timer.tolerance = 3
+        RunLoop.main.add(timer, forMode: .common)
+        activeRefreshTimer = timer
+    }
+
+    private func updateConnectingWatchTimer() {
+        connectingWatchTimer?.invalidate()
+        connectingWatchTimer = nil
+        guard !stopped, connecting || controlConnectionTimedOut else { return }
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.updateBluetoothConnection()
+            guard !self.updatingFirmware else { return }
+            if (self.connected || self.connecting || self.controlConnectionTimedOut), self.device?.isConnected() != true {
+                self.disconnect("Buds disconnected")
+            }
+        }
+        timer.tolerance = 0.2
+        RunLoop.main.add(timer, forMode: .common)
+        connectingWatchTimer = timer
+    }
+
+    private func scheduleRetryIfBluetoothConnected() {
+        retryTimer?.invalidate()
+        retryTimer = nil
+        guard !stopped, !updatingFirmware, !connecting, !connected, !controlConnectionTimedOut else { return }
+        guard bluetoothConnected, retryCount < 5 else { return }
+        let delays: [TimeInterval] = [6, 12, 20, 30, 30]
+        let delay = delays[min(retryCount, delays.count - 1)]
+        retryCount += 1
+        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.retryTimer = nil
+            guard !self.stopped, !self.updatingFirmware, !self.connecting, !self.connected else { return }
+            self.connect()
+        }
+        timer.tolerance = 1
+        RunLoop.main.add(timer, forMode: .common)
+        retryTimer = timer
+    }
+
+    private func deviceModel(_ device: IOBluetoothDevice) -> EarbudModel? {
+        InstanceControl.deviceModel(device)
+    }
+    private func matchesBuds(_ device: IOBluetoothDevice) -> Bool { deviceModel(device) != nil }
     @discardableResult
     private func updateBluetoothConnection() -> IOBluetoothDevice? {
-        let buds = pairedDevices().first(where: {
+        let devices = pairedDevices().filter {
             matchesBuds($0) && $0.isConnected()
-        })
-        if bluetoothConnected != (buds != nil) { bluetoothConnected = buds != nil }
+        }
+        for btDevice in devices { trackDisconnect(for: btDevice) }
+        let models = EarbudModel.allCases.filter { candidate in devices.contains { deviceModel($0) == candidate } }
+        let buds: IOBluetoothDevice?
+        if updatingFirmware {
+            // Pin firmware reconnects to the exact Redmi device being updated so a
+            // concurrently connected Huawei headset can never hijack OTA verification.
+            buds = devices.first(where: {
+                deviceModel($0) == .redmiBuds8Pro
+                    && (firmwareTargetAddress == nil || $0.addressString == firmwareTargetAddress)
+            })
+        } else {
+            let preferred = UserDefaults.standard.string(forKey: "preferredEarbudModel").flatMap(EarbudModel.init(rawValue:))
+            buds = devices.first(where: { deviceModel($0) == (preferred ?? model) }) ?? devices.first
+        }
+        batch {
+            if availableModels != models { availableModels = models }
+            if bluetoothConnected != (buds != nil) { bluetoothConnected = buds != nil }
+        }
         return buds
     }
     private func connect() {
         guard !stopped, !connecting, channel == nil else { return }
-        guard let buds = updateBluetoothConnection() else { status = "Connect REDMI Buds 8 Pro in Bluetooth settings"; return }
-        device = buds
-        connecting = true
-        lastError = nil
-        status = "Connecting to your buds…"
+        guard let buds = updateBluetoothConnection() else {
+            if connected { disconnect("Buds disconnected") }
+            status = "Connect your Redmi or Huawei buds in Bluetooth settings"
+            return
+        }
+        retryTimer?.invalidate(); retryTimer = nil
+        batch {
+            model = deviceModel(buds) ?? .redmiBuds8Pro
+            device = buds
+            connecting = true
+            lastError = nil
+            status = "Connecting to your buds…"
+        }
+        updateConnectingWatchTimer()
         let result = buds.performSDPQuery(self)
-        if result != kIOReturnSuccess { disconnect("Service discovery failed (\(result))"); return }
+        if result != kIOReturnSuccess {
+            disconnect("Service discovery failed (\(result))")
+            scheduleRetryIfBluetoothConnected()
+            return
+        }
         queryTimeout = Timer.scheduledTimer(withTimeInterval: 10, repeats: false) { [weak self] _ in
             guard let self else { return }
-            if self.channel == nil { self.disconnect("Bluetooth service discovery timed out"); return }
+            if self.channel == nil {
+                self.disconnect("Bluetooth service discovery timed out")
+                self.scheduleRetryIfBluetoothConnected()
+                return
+            }
             // A timeout is not an RFCOMM open-completion event. Discarding the
             // channel here can leave an orphaned DLCI and make every retry fail.
             // Keep it until a callback or physical disconnect; a force-close
             // after another grace period cannot safely clear that daemon state.
             self.queryTimeout = nil
-            self.controlConnectionTimedOut = true
-            self.connected = false
-            self.status = "Waiting for earbud controls"
-            self.lastError = "If controls stay unavailable, restart your earbuds using their charging case, then reconnect them to this Mac."
+            self.batch {
+                self.controlConnectionTimedOut = true
+                self.connected = false
+                self.status = "Waiting for earbud controls"
+                self.lastError = "If controls stay unavailable, restart your earbuds using their charging case, then reconnect them to this Mac."
+            }
+            self.updateActiveRefreshTimer()
+            self.updateConnectingWatchTimer()
             self.log?("Control channel opening timed out; retaining pending channel until completion or Bluetooth disconnect")
             self.failRequests("The earbuds' control connection timed out. Restart the earbuds and reconnect.")
         }
     }
     @objc public func sdpQueryComplete(_ queriedDevice: IOBluetoothDevice!, status result: IOReturn) {
         guard connecting, !stopped, queriedDevice == device, channel == nil else { return }
-        guard result == kIOReturnSuccess else { disconnect("Service discovery failed (\(result))"); return }
-        // Resolve Xiaomi's actual advertised channel. Never assume another model's channel number.
-        let uuidBytes: [UInt8] = [0x00,0x00,0xfd,0x2d,0x00,0x00,0x10,0x00,0x80,0x00,0x00,0x80,0x5f,0x9b,0x34,0xfb]
+        guard result == kIOReturnSuccess else {
+            disconnect("Service discovery failed (\(result))")
+            scheduleRetryIfBluetoothConnected()
+            return
+        }
+        // Resolve this model's advertised service and RFCOMM channel through SDP.
+        let uuidBytes = model.serviceUUID
         let uuid = uuidBytes.withUnsafeBytes { IOBluetoothSDPUUID(bytes: $0.baseAddress, length: $0.count) }
-        guard let service = queriedDevice.getServiceRecord(for: uuid) else { disconnect("Xiaomi control service unavailable"); return }
+        guard let service = queriedDevice.getServiceRecord(for: uuid) else {
+            disconnect("Earbud control service unavailable")
+            scheduleRetryIfBluetoothConnected()
+            return
+        }
         var channelID: BluetoothRFCOMMChannelID = 0
-        guard service.getRFCOMMChannelID(&channelID) == kIOReturnSuccess, channelID > 0 else { disconnect("Xiaomi control channel unavailable"); return }
-        log?("Opening MIWEAR RFCOMM channel \(channelID)")
+        guard service.getRFCOMMChannelID(&channelID) == kIOReturnSuccess, channelID > 0 else {
+            disconnect("Earbud control channel unavailable")
+            scheduleRetryIfBluetoothConnected()
+            return
+        }
+        log?("Opening \(model.title) RFCOMM channel \(channelID)")
         let result = queriedDevice.openRFCOMMChannelAsync(&channel, withChannelID: channelID, delegate: self)
-        if result != kIOReturnSuccess { disconnect("Could not open control channel (\(result))") }
+        if result != kIOReturnSuccess {
+            disconnect("Could not open control channel (\(result))")
+            scheduleRetryIfBluetoothConnected()
+        }
     }
     public func rfcommChannelOpenComplete(_ openedChannel: IOBluetoothRFCOMMChannel!, status result: IOReturn) {
         guard let openedChannel else { return }
@@ -151,12 +350,22 @@ public final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMM
         // An extra completion for the current, already-open channel must not close it.
         guard !stopped, connecting else { return }
         queryTimeout?.invalidate(); queryTimeout = nil
-        guard result == kIOReturnSuccess else { disconnect("Control connection failed (\(result))"); return }
-        connecting = false
-        controlConnectionTimedOut = false
-        lastError = nil
-        connected = true
-        status = "Reading your buds…"
+        guard result == kIOReturnSuccess else {
+            disconnect("Control connection failed (\(result))")
+            scheduleRetryIfBluetoothConnected()
+            return
+        }
+        retryCount = 0
+        retryTimer?.invalidate(); retryTimer = nil
+        batch {
+            connecting = false
+            controlConnectionTimedOut = false
+            lastError = nil
+            connected = true
+            status = "Reading your buds…"
+        }
+        updateConnectingWatchTimer()
+        updateActiveRefreshTimer()
         let waiters = connectionWaiters; connectionWaiters.removeAll()
         waiters.forEach { $0.resume() }
         if queue.isEmpty { if !updatingFirmware { refresh() } }
@@ -165,27 +374,43 @@ public final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMM
     public func rfcommChannelClosed(_ closedChannel: IOBluetoothRFCOMMChannel!) {
         guard closedChannel == channel else { return }
         disconnect("Buds disconnected")
+        // If only the RFCOMM control channel dropped while Bluetooth audio stayed connected,
+        // schedule a bounded automatic recovery instead of leaving controls offline.
+        if !stopped, !updatingFirmware, updateBluetoothConnection() != nil {
+            scheduleRetryIfBluetoothConnected()
+        }
     }
     private func disconnect(_ message: String) {
-        connecting = false; connected = false
-        controlConnectionTimedOut = false
         queryTimeout?.invalidate(); queryTimeout = nil
         idleTimeout?.invalidate(); idleTimeout = nil
         timeout?.invalidate(); timeout = nil
+        activeRefreshTimer?.invalidate(); activeRefreshTimer = nil
+        connectingWatchTimer?.invalidate(); connectingWatchTimer = nil
         decoder = PacketDecoder()
+        huaweiDecoder = HuaweiDecoder(); huaweiVerified = false
+        huaweiSession = UUID(); huaweiBusy = false
         frames = MMAFrameQueue()
         let oldChannel = channel
         channel = nil
         oldChannel?.setDelegate(nil)
         oldChannel?.close()
         writingChunk = nil
-        noise = nil; left = nil; right = nil; caseBattery = nil
-        firmware = ""; peerFirmware = nil; productID = nil
-        status = message
+        batch {
+            connecting = false
+            connected = false
+            controlConnectionTimedOut = false
+            huaweiSettings = HuaweiSettings()
+            earbudSettings = nil
+            noise = nil; left = nil; right = nil; caseBattery = nil
+            firmware = ""; peerFirmware = nil; productID = nil
+            status = message
+        }
         log?(message)
         failRequests(message)
     }
     private func failRequests(_ message: String) {
+        let failedHuawei = huaweiPending; huaweiPending = nil
+        failedHuawei?.completion(nil)
         let failedPending = pending; pending = nil
         let failedQueue = queue; queue.removeAll()
         let failedConnections = connectionWaiters; connectionWaiters.removeAll()
@@ -263,6 +488,16 @@ public final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMM
         guard sender == channel, let pointer, length > 0 else { return }
         let bytes = Array(UnsafeBufferPointer(start: pointer.assumingMemoryBound(to: UInt8.self), count: length))
         if !updatingFirmware { log?("RX " + bytes.map { String(format: "%02x", $0) }.joined(separator: " ")) }
+        if model == .huaweiFreeBudsSE4ANC {
+            for packet in huaweiDecoder.feed(bytes) {
+                receiveHuawei(packet)
+                if let pending = huaweiPending, pending.feature.accepts(packet) {
+                    huaweiPending = nil; timeout?.invalidate(); timeout = nil
+                    pending.completion(packet)
+                }
+            }
+            return
+        }
         for packet in decoder.feed(bytes) {
             if updatingFirmware { log?("RX firmware reply: opcode=\(String(format: "%02X", packet.opcode)) status=\(packet.status.map(String.init) ?? "request") bytes=\(packet.payload.count)") }
             if packet.isRequest {
@@ -286,6 +521,7 @@ public final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMM
         }
     }
     public func refresh() {
+        if model == .huaweiFreeBudsSE4ANC { refreshHuawei(); return }
         guard connected, !connecting, !changing, !updatingFirmware, pending == nil, queue.isEmpty else { return }
         request(0x02, [0xff,0xff,0xff,0xff]) { [weak self] packet in
             guard let self, let packet else { return }
@@ -367,8 +603,9 @@ public final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMM
         try await settingsOperation(nil, action: action)
         return earbudActionResult ?? "Done"
     }
-    @Published public private(set) var earbudActionResult: String?
+    public private(set) var earbudActionResult: String? { didSet { if earbudActionResult != oldValue { notify() } } }
     @MainActor private func settingsOperation(_ edit: EarbudEdit?, action: EarbudAction?) async throws {
+        guard model == .redmiBuds8Pro else { throw FirmwareFailure("Use the Huawei settings for these earbuds.") }
         guard !changing, !updatingFirmware else { throw FirmwareFailure("Wait for the current earbud operation to finish.") }
         changing = true; lastError = nil
         idleTimeout?.invalidate(); idleTimeout = nil
@@ -428,8 +665,10 @@ public final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMM
         return try EarbudSettings(payload: payload, runInfo: try await controlRequest(0x09, EarbudSettings.wearQuery).payload)
     }
     @MainActor private func beginFirmwareOperation() async throws {
+        guard model == .redmiBuds8Pro else { throw FirmwareFailure("Huawei firmware installation is not supported. Use Huawei Audio Connect to update these earbuds.") }
         guard !updatingFirmware, !changing else { throw FirmwareFailure("Wait for the current earbud operation to finish.") }
         updatingFirmware = true
+        firmwareTargetAddress = device?.addressString
         idleTimeout?.invalidate(); idleTimeout = nil
         do {
             let deadline = ContinuousClock.now.advanced(by: .seconds(5))
@@ -438,10 +677,13 @@ public final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMM
                 try await Task.sleep(for: .milliseconds(100))
             }
             try await ensureControlConnection()
+            if firmwareTargetAddress == nil { firmwareTargetAddress = device?.addressString }
         } catch { endFirmwareOperation(); throw error }
     }
     private func endFirmwareOperation() {
         updatingFirmware = false
+        firmwareTargetAddress = nil
+        updateActiveRefreshTimer()
         if connected, noise == nil { refresh() }
         else { processQueue() }
     }
@@ -548,10 +790,15 @@ public final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMM
         setNoise(NoiseSetting(mode: mode, strength: mode == .anc ? ancStrength : mode == .transparency ? transparencyStrength : 0))
     }
     public func setStrength(_ strength: UInt8, for mode: NoiseMode) {
+        if model == .huaweiFreeBudsSE4ANC {
+            guard mode == .anc, noise?.mode == .anc, HuaweiSettings.ancLevels.contains(where: { $0.id == strength }) else { return }
+            setHuaweiNoise(mode: mode, level: strength); return
+        }
         guard noise?.mode == mode, let range = mode.strengthRange, range.contains(strength) else { return }
         setNoise(NoiseSetting(mode: mode, strength: strength), manualANC: mode == .anc)
     }
     public func setNoise(_ setting: NoiseSetting, manualANC: Bool = false) {
+        if model == .huaweiFreeBudsSE4ANC { setHuaweiNoise(mode: setting.mode, level: manualANC ? setting.strength : nil); return }
         guard connected, !connecting, noise != nil, !changing, !updatingFirmware else { return }
         changing = true; lastError = nil
         if manualANC {
@@ -592,4 +839,196 @@ public final class BudsController: NSObject, ObservableObject, IOBluetoothRFCOMM
         log?(success ? "Mode verified by readback" : error ?? "Change failed")
         onCommandComplete?(success)
     }
+
+    public func selectModel(_ selected: EarbudModel) {
+        guard !changing, !updatingFirmware, selected != model else { return }
+        if connecting, channel != nil {
+            lastError = "Wait for the pending control connection, or restart those earbuds before switching devices."
+            return
+        }
+        UserDefaults.standard.set(selected.rawValue, forKey: "preferredEarbudModel")
+        disconnect("Switching earbuds…")
+        connect()
+    }
+    private func receiveHuawei(_ packet: HuaweiPacket) {
+        if let feature = HuaweiFeature.allCases.first(where: { $0.accepts(packet) }) {
+            huaweiSettings.packets[feature] = packet
+            if feature == .info { firmware = packet.text(7) ?? "" }
+            if feature == .anc, huaweiVerified, let setting = huaweiSettings.noise {
+                noise = setting; status = "Connected"; onNoise?(setting)
+            }
+        } else if packet.command == 0x0127, packet.fields[2]?.count == 3 {
+            huaweiSettings.packets[.battery] = HuaweiPacket(0x0108, packet.fields)
+        } else if packet.command == 0x2b03, !huaweiBusy, !changing {
+            refreshHuawei()
+        }
+        if let packet = huaweiSettings.packets[.battery], let levels = packet.fields[2], levels.count == 3 {
+            let charge = packet.fields[3] ?? []
+            func battery(_ index: Int) -> Battery? {
+                Battery(percent: levels[index], charging: charge.indices.contains(index) && charge[index] == 1)
+            }
+            left = battery(0); right = battery(1); caseBattery = battery(2)
+        }
+    }
+    @MainActor private func huaweiRead(_ feature: HuaweiFeature) async throws -> HuaweiPacket {
+        guard connected, model == .huaweiFreeBudsSE4ANC, channel?.isOpen() == true, huaweiPending == nil else {
+            throw FirmwareFailure("The Huawei control connection is busy or unavailable.")
+        }
+        return try await withCheckedThrowingContinuation { continuation in
+            let id = UUID()
+            huaweiPending = (id, feature, { packet in
+                if let packet { continuation.resume(returning: packet) }
+                else { continuation.resume(throwing: FirmwareFailure("The earbuds did not return \(feature.title).")) }
+            })
+            scheduleHuaweiTimeout(id, feature: feature)
+            if !send(feature.query.encoded()) { disconnect("Huawei Bluetooth write failed") }
+        }
+    }
+    private func scheduleHuaweiTimeout(_ id: UUID, feature: HuaweiFeature) {
+        timeout = Timer.scheduledTimer(withTimeInterval: 3, repeats: false) { [weak self] _ in
+            guard let self, let pending = self.huaweiPending, pending.id == id else { return }
+            self.huaweiPending = nil; self.timeout = nil
+            self.huaweiSettings.packets.removeValue(forKey: feature)
+            if feature == .anc { self.noise = nil }
+            pending.completion(nil)
+        }
+    }
+    @MainActor private func verifyHuawei() async throws {
+        guard !huaweiVerified else { return }
+        let info = try await huaweiRead(.info)
+        guard info.text(15) == "BTFT0026" else {
+            throw FirmwareFailure("This Huawei device did not identify as FreeBuds SE 4 ANC (BTFT0026). Controls are disabled.")
+        }
+        huaweiVerified = true
+        if let address = device?.addressString { UserDefaults.standard.set(address, forKey: "verifiedHuaweiBudsAddress") }
+        log?("Verified Huawei FreeBuds SE 4 ANC (BTFT0026), firmware \(firmware)")
+    }
+    private func refreshHuawei() {
+        guard connected, !connecting, !changing, !huaweiBusy else { return }
+        huaweiBusy = true
+        let session = huaweiSession
+        Task { @MainActor in
+            defer { if self.huaweiSession == session { self.huaweiBusy = false } }
+            do {
+                try await self.verifyHuawei()
+                _ = try await self.huaweiRead(.battery)
+                _ = try await self.huaweiRead(.anc)
+                self.lastError = nil
+            } catch {
+                guard self.huaweiSession == session else { return }
+                self.lastError = error.localizedDescription; self.status = "Could not read Huawei controls"
+            }
+        }
+    }
+    @MainActor public func readHuaweiSettings() async throws {
+        try await huaweiOperation {
+            for feature in HuaweiFeature.allCases {
+                do { _ = try await self.huaweiRead(feature) }
+                catch {
+                    if [.info, .battery, .anc].contains(feature) { throw error }
+                    self.log?("Huawei optional setting unavailable: \(feature.rawValue)")
+                }
+            }
+        }
+    }
+    @MainActor private func huaweiOperation(_ operation: () async throws -> Void) async throws {
+        guard model == .huaweiFreeBudsSE4ANC, connected, !changing, !updatingFirmware else {
+            throw FirmwareFailure("Connect your Huawei earbuds and wait for the current operation to finish.")
+        }
+        changing = true; lastError = nil
+        let session = huaweiSession
+        defer { if huaweiSession == session { changing = false } }
+        do {
+            let deadline = ContinuousClock.now.advanced(by: .seconds(12))
+            while huaweiBusy {
+                guard huaweiSession == session, ContinuousClock.now < deadline else { throw FirmwareFailure("Huawei controls are busy. Try again.") }
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            guard huaweiSession == session else { throw FirmwareFailure("The earbuds disconnected.") }
+            try await verifyHuawei()
+            try Task.checkCancellation()
+            try await operation()
+        } catch {
+            if huaweiSession == session { lastError = error.localizedDescription }
+            throw error
+        }
+    }
+    @MainActor private func huaweiChange(_ feature: HuaweiFeature, packet: HuaweiPacket, matches: (HuaweiPacket) -> Bool) async throws {
+        guard huaweiVerified, packet.command == feature.writeCommand else { throw FirmwareFailure("Huawei model or command is unverified.") }
+        try Task.checkCancellation()
+        guard send(packet.encoded()) else { throw FirmwareFailure("Huawei Bluetooth write failed.") }
+        let session = huaweiSession
+        // Write acknowledgments do not confirm persistent state. Query independently.
+        for _ in 0..<3 {
+            try await Task.sleep(for: .milliseconds(feature == .latency ? 500 : 200))
+            guard session == huaweiSession else { throw FirmwareFailure("The earbuds disconnected during the change.") }
+            let actual = try await huaweiRead(feature)
+            if matches(actual) { log?("Huawei setting verified: \(feature.rawValue)"); return }
+        }
+        throw FirmwareFailure("The earbuds did not confirm the change. Their current setting is shown.")
+    }
+    @MainActor public func editHuaweiSetting(_ feature: HuaweiFeature, side: UInt8 = 1, value: UInt8) async throws {
+        try await huaweiOperation {
+            // Preserve current capabilities and every other earbud's assignment.
+            _ = try await self.huaweiRead(feature)
+            let before = self.huaweiSettings
+            let packet = try self.huaweiSettings.change(feature, side: side, value: value)
+            let readField: UInt8 = [.eq, .latency, .wind].contains(feature) ? 2 : side
+            try await self.huaweiChange(feature, packet: packet) { actual in
+                guard actual.fields[readField] == [value] else { return false }
+                if feature == .noiseCycle { return actual.fields[2] == [value] }
+                if feature == .doubleTap, side == 4 {
+                    // Firmware mirrors the shared call setting in field 5.
+                    return actual.fields[5] == [value] && [UInt8(1), 2].allSatisfy { actual.fields[$0] == before.packets[feature]?.fields[$0] }
+                }
+                if [.doubleTap, .tripleTap, .longTap].contains(feature) {
+                    return [UInt8(1), 2, 4, 5].filter { $0 != side }.allSatisfy { actual.fields[$0] == before.packets[feature]?.fields[$0] }
+                }
+                if feature == .eq {
+                    var settings = HuaweiSettings(); settings.packets[.eq] = actual
+                    return settings.customPresets == before.customPresets
+                }
+                return true
+            }
+        }
+    }
+    public func setHuaweiNoise(mode: NoiseMode, level: UInt8? = nil) {
+        guard model == .huaweiFreeBudsSE4ANC, connected, noise != nil, !changing else { return }
+        if let level, (mode != .anc || !HuaweiSettings.ancLevels.contains(where: { $0.id == level })) { return }
+        Task { @MainActor in
+            do {
+                try await self.changeHuaweiNoise(mode: mode, level: level)
+                self.onCommandComplete?(true)
+            } catch { self.onCommandComplete?(false) }
+        }
+    }
+    @MainActor public func saveHuaweiEQ(id: UInt8, name: String, gains: [Int], delete: Bool = false) async throws {
+        try await huaweiOperation {
+            _ = try await self.huaweiRead(.eq)
+            if delete, self.huaweiSettings.customPresets?.contains(where: { $0.id == id }) != true {
+                throw FirmwareFailure("This custom EQ preset is unavailable.")
+            }
+            let packet = try self.huaweiSettings.customEQPacket(id: id, name: name, gains: gains, delete: delete)
+            let untouched = self.huaweiSettings.customPresets?.filter { $0.id != id }
+            try await self.huaweiChange(.eq, packet: packet) { actual in
+                var settings = HuaweiSettings(); settings.packets[.eq] = actual
+                guard settings.customPresets?.filter({ $0.id != id }) == untouched else { return false }
+                if delete { return settings.customPresets?.contains(where: { $0.id == id }) == false }
+                return settings.equalizerPreset == id && settings.customPresets?.contains(where: { $0.id == id && $0.gains == gains && $0.name == name }) == true
+            }
+        }
+    }
+    @MainActor public func changeHuaweiNoise(mode: NoiseMode, level: UInt8? = nil) async throws {
+        if let level, (mode != .anc || !HuaweiSettings.ancLevels.contains(where: { $0.id == level })) {
+            throw FirmwareFailure("Unsupported Huawei ANC level.")
+        }
+        try await huaweiOperation {
+            let packet = HuaweiPacket(0x2b04, [1: [mode.rawValue, level ?? (mode == .off ? 0 : 255)]])
+            try await self.huaweiChange(.anc, packet: packet) { actual in
+                guard let bytes = actual.fields[1], bytes.count == 2 else { return false }
+                return bytes[1] == mode.rawValue && (level == nil || bytes[0] == level)
+            }
+        }
+    }
+
 }

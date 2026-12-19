@@ -7,6 +7,7 @@ var didSet = false
 let argument = CommandLine.arguments.dropFirst().first ?? "status"
 let checkingFirmware = argument == "firmware-check"
 let checkingGestures = argument == "gestures"
+let huaweiSmoke = argument == "huawei-smoke" || argument == "huawei-eq-smoke"
 let desired: NoiseMode? = ["anc": .anc, "off": .off, "transparency": .transparency][argument]
 let strengthArgument = CommandLine.arguments.dropFirst(2).first
 let strength = strengthArgument.flatMap(UInt8.init)
@@ -18,6 +19,39 @@ if let strengthArgument {
 }
 controller.onNoise = { setting in
     print("STATE mode=\(setting.mode.title) strength=\(setting.strength) firmware=\(controller.firmware) L=\(controller.left?.percent ?? -1) R=\(controller.right?.percent ?? -1)")
+    if controller.model == .huaweiFreeBudsSE4ANC, let desired, let strength,
+       (desired != .anc || !HuaweiSettings.ancLevels.contains(where: { $0.id == strength })) {
+        print("Huawei ANC accepts 0 (Balanced), 1 (Comfort), 2 (Ultra), 3 (Dynamic). Transparency has no strength setting.")
+        controller.stop(); exit(2)
+    }
+    if huaweiSmoke {
+        guard !didSet else { return }; didSet = true
+        Task { @MainActor in
+            do {
+                if argument == "huawei-eq-smoke" { try await runHuaweiEQSmoke(controller) }
+                else { try await runHuaweiSmoke(controller) }
+                controller.stop(); exit(0)
+            }
+            catch { print("FAIL: \(error.localizedDescription)"); controller.stop(); exit(1) }
+        }
+        return
+    }
+    if controller.model == .huaweiFreeBudsSE4ANC, checkingGestures {
+        guard !didSet else { return }; didSet = true
+        Task { @MainActor in
+            do {
+                try await controller.readHuaweiSettings()
+                for feature in HuaweiFeature.allCases {
+                    if let packet = controller.huaweiSettings.packets[feature] {
+                        let fields = packet.fields.keys.sorted().map { "\($0)=\(packet.fields[$0]!)" }.joined(separator: " ")
+                        print("HUAWEI \(feature.rawValue): \(fields)")
+                    }
+                }
+                controller.stop(); exit(0)
+            } catch { print("FAIL: \(error.localizedDescription)"); controller.stop(); exit(1) }
+        }
+        return
+    }
     if checkingGestures {
         guard !didSet else { return }
         didSet = true
@@ -70,7 +104,7 @@ controller.onNoise = { setting in
 }
 controller.onCommandComplete = { success in controller.stop(); exit(success ? 0 : 1) }
 controller.start()
-RunLoop.current.run(until: Date().addingTimeInterval(checkingFirmware ? 90 : 20))
+RunLoop.current.run(until: Date().addingTimeInterval(huaweiSmoke ? 180 : checkingFirmware ? 90 : 45))
 controller.stop()
 print("Timed out")
 exit(1)

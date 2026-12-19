@@ -172,10 +172,9 @@ def advance(tag):
         shutil.copy2(ROOT / 'website/public/appcast.xml', archive / 'appcast.xml')
         (archive / appzip.with_suffix('.html').name).write_text('<ul>' + ''.join('<li>' + html.escape(c) + '</li>' for c in metadata['changes']) + '</ul>')
         key = os.environ['SPARKLE_PRIVATE_KEY']
-        tools = ROOT / '.build/artifacts/sparkle/Sparkle/bin'
-        run('swift', 'package', 'resolve')
-        run(tools / 'generate_appcast', '--ed-key-file', '-', '--download-url-prefix', f'https://github.com/{REPO}/releases/download/{tag}/', '--maximum-deltas', '0', '--maximum-versions', '3', '-o', archive / 'appcast.xml', archive, input=key)
-        run(tools / 'sign_update', '--ed-key-file', '-', '--verify', archive / 'appcast.xml', input=key)
+        import sparkle
+        run(sparkle.tool('generate_appcast'), '--ed-key-file', '-', '--download-url-prefix', f'https://github.com/{REPO}/releases/download/{tag}/', '--maximum-deltas', '0', '--maximum-versions', '3', '-o', archive / 'appcast.xml', archive, input=key)
+        run(sparkle.tool('sign_update'), '--ed-key-file', '-', '--verify', archive / 'appcast.xml', input=key)
         evidence = OUT / 'notarization.json'
         evidence.write_text(json.dumps({k: v for k, v in state.items() if k != 'phase'} | {'status': 'Accepted'}, indent=2) + '\n')
         sums = OUT / 'SHA256SUMS'

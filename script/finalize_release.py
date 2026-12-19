@@ -46,8 +46,8 @@ def finalize(tag):
             raise RuntimeError('Missing checksummed iOS package or sideload instructions')
         verify_ios(stage / ipa_name, metadata['version'], metadata['build'])
         feed = stage / 'appcast.xml'
-        run('swift', 'package', 'resolve')
-        verifier = ROOT / '.build/artifacts/sparkle/Sparkle/bin/sign_update'
+        import sparkle
+        verifier = sparkle.tool('sign_update')
         run(verifier, '--account', 'redmi-buds-bar', '--verify', feed)
         tree = ET.parse(feed)
         ns = {'sparkle': 'http://www.andymatuschak.org/xml-namespaces/sparkle'}

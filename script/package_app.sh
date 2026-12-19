@@ -6,63 +6,75 @@ APP="$PWD/outputs/RedmiBudsBar.app"
 SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version)"
 mkdir -p outputs
 if [[ "${1:-}" == --universal ]]; then
-  swift build -c release --arch arm64 --arch x86_64
-  BUILD_DIR="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
+  swift build -c release -Xswiftc -Osize --arch arm64 --arch x86_64
+  BUILD_DIR="$(swift build -c release -Xswiftc -Osize --arch arm64 --arch x86_64 --show-bin-path)"
 else
-  swift build -c release
-  BUILD_DIR="$(swift build -c release --show-bin-path)"
+  swift build -c release -Xswiftc -Osize
+  BUILD_DIR="$(swift build -c release -Xswiftc -Osize --show-bin-path)"
 fi
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
-cp "$BUILD_DIR/RedmiBudsBar" "$APP/Contents/MacOS/"
-# SwiftPM's Xcode build driver can record the deployment target as the SDK.
-# Normalize the copied executable before signing, without driver-specific linker flags.
-xcrun vtool -set-build-version macos 14.0 "$SDK_VERSION" -replace \
-  -output "$APP/Contents/MacOS/RedmiBudsBar.sdk" "$APP/Contents/MacOS/RedmiBudsBar"
-mv "$APP/Contents/MacOS/RedmiBudsBar.sdk" "$APP/Contents/MacOS/RedmiBudsBar"
-SDK_METADATA="$(xcrun vtool -show-build "$APP/Contents/MacOS/RedmiBudsBar")"
-RECORDED_SDKS="$(awk '$1 == "sdk" { print $2 }' <<< "$SDK_METADATA")"
-[[ -n "$RECORDED_SDKS" ]] || { echo "Missing executable SDK metadata" >&2; exit 2; }
-while IFS= read -r RECORDED_SDK; do
-  [[ "$RECORDED_SDK" == "$SDK_VERSION" ]] || { echo "Unexpected executable SDK: $RECORDED_SDK (expected $SDK_VERSION)" >&2; exit 2; }
-done <<< "$RECORDED_SDKS"
-if [[ "${1:-}" == --universal ]]; then
-  ARCHITECTURES="$(lipo -archs "$APP/Contents/MacOS/RedmiBudsBar")"
-  [[ "$ARCHITECTURES" == "arm64 x86_64" || "$ARCHITECTURES" == "x86_64 arm64" ]] || {
-    echo "Expected a universal app, got: $ARCHITECTURES" >&2; exit 2;
-  }
-fi
+
+for BIN in RedmiBudsBar RedmiBudsBarWatcher RedmiBudsBarUI; do
+  cp "$BUILD_DIR/$BIN" "$APP/Contents/MacOS/$BIN"
+  strip -x "$APP/Contents/MacOS/$BIN"
+  # SwiftPM's Xcode build driver can record the deployment target as the SDK.
+  # Normalize each copied executable before signing, without driver-specific linker flags.
+  xcrun vtool -set-build-version macos 14.0 "$SDK_VERSION" -replace \
+    -output "$APP/Contents/MacOS/$BIN.sdk" "$APP/Contents/MacOS/$BIN"
+  mv "$APP/Contents/MacOS/$BIN.sdk" "$APP/Contents/MacOS/$BIN"
+  SDK_METADATA="$(xcrun vtool -show-build "$APP/Contents/MacOS/$BIN")"
+  RECORDED_SDKS="$(awk '$1 == "sdk" { print $2 }' <<< "$SDK_METADATA")"
+  [[ -n "$RECORDED_SDKS" ]] || { echo "Missing executable SDK metadata for $BIN" >&2; exit 2; }
+  while IFS= read -r RECORDED_SDK; do
+    [[ "$RECORDED_SDK" == "$SDK_VERSION" ]] || { echo "Unexpected executable SDK for $BIN: $RECORDED_SDK (expected $SDK_VERSION)" >&2; exit 2; }
+  done <<< "$RECORDED_SDKS"
+  if [[ "${1:-}" == --universal ]]; then
+    ARCHITECTURES="$(lipo -archs "$APP/Contents/MacOS/$BIN")"
+    [[ "$ARCHITECTURES" == "arm64 x86_64" || "$ARCHITECTURES" == "x86_64 arm64" ]] || {
+      echo "Expected a universal binary for $BIN, got: $ARCHITECTURES" >&2; exit 2;
+    }
+  fi
+done
+
 cp Resources/AppIcon.icns "$APP/Contents/Resources/"
+cp LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 ./script/build_media_bridge.sh "${1:-}"
-ditto "$BUILD_DIR/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
-FRAMEWORK="$APP/Contents/Frameworks/Sparkle.framework"
-# The app is not sandboxed; Sparkle documents these XPC services as optional.
-rm -rf "$FRAMEWORK/Versions/B/XPCServices"
+
 python3 - <<'PY'
-import plistlib,json
-r=json.load(open('release.json'))
-p={
- 'CFBundleExecutable':'RedmiBudsBar','CFBundleIdentifier':'build.robin.RedmiBudsBar',
- 'CFBundleName':'Redmi Buds Bar','CFBundlePackageType':'APPL','CFBundleIconFile':'AppIcon',
- 'CFBundleShortVersionString':r['version'],'CFBundleVersion':str(r['build']),
- 'LSMinimumSystemVersion':'14.0','LSUIElement':True,'NSPrincipalClass':'NSApplication',
- 'NSBluetoothAlwaysUsageDescription':'Read battery levels, change noise control and update firmware on your paired Redmi earbuds.',
- 'SUFeedURL':'https://buds.robin.build/appcast.xml',
- 'SUPublicEDKey':'lqc2rvxIT5NqCBGRHfjswstRg3cepOzdWfnY40e6FyM=',
- 'SUEnableAutomaticChecks':True,'SUAutomaticallyUpdate':True,
- 'SUVerifyUpdateBeforeExtraction':True,'SURequireSignedFeed':True,
- 'NSHumanReadableCopyright':'Copyright © 2026 Robin Obermaier. GPL-3.0.'
+import plistlib, json
+r = json.load(open('release.json'))
+p = {
+    'CFBundleExecutable': 'RedmiBudsBar',
+    'CFBundleIdentifier': 'build.robin.RedmiBudsBar',
+    'CFBundleName': 'Redmi Buds Bar',
+    'CFBundlePackageType': 'APPL',
+    'CFBundleIconFile': 'AppIcon',
+    'CFBundleShortVersionString': r['version'],
+    'CFBundleVersion': str(r['build']),
+    'LSMinimumSystemVersion': '14.0',
+    'LSUIElement': True,
+    'NSPrincipalClass': 'NSApplication',
+    'NSBluetoothAlwaysUsageDescription': 'Read battery levels and change noise, gesture and sound settings on paired Redmi or Huawei earbuds. Firmware updates are supported for Redmi only.',
+    'SUFeedURL': 'https://buds.robin.build/appcast.xml',
+    'SUPublicEDKey': 'lqc2rvxIT5NqCBGRHfjswstRg3cepOzdWfnY40e6FyM=',
+    'SUEnableAutomaticChecks': True,
+    'SUAutomaticallyUpdate': True,
+    'SUVerifyUpdateBeforeExtraction': True,
+    'SURequireSignedFeed': True,
+    'NSHumanReadableCopyright': 'Copyright © 2026 Robin Obermaier. GPL-3.0.',
 }
-with open('outputs/RedmiBudsBar.app/Contents/Info.plist','wb') as f: plistlib.dump(p,f)
+with open('outputs/RedmiBudsBar.app/Contents/Info.plist', 'wb') as f:
+    plistlib.dump(p, f)
 PY
+
 sign() {
   if [[ "$IDENTITY" == - ]]; then codesign --force --options 0 --sign - "$1"
   else codesign --force --timestamp --options runtime --sign "$IDENTITY" "$1"; fi
 }
-sign "$FRAMEWORK/Versions/B/Autoupdate"
-sign "$FRAMEWORK/Versions/B/Updater.app"
-sign "$FRAMEWORK"
 sign "$APP/Contents/Frameworks/MediaRemoteAdapter.framework"
+sign "$APP/Contents/MacOS/RedmiBudsBarWatcher"
+sign "$APP/Contents/MacOS/RedmiBudsBarUI"
 sign "$APP"
 codesign --verify --deep --strict --verbose=2 "$APP"
 echo "$APP"

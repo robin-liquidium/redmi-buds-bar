@@ -1,23 +1,41 @@
 import AppKit
-import Combine
 import ImageIO
 import MediaCore
 
-final class NowPlayingController: ObservableObject {
-    @Published private(set) var track: NowPlayingTrack?
-    @Published private(set) var artwork: NSImage?
-    @Published private(set) var sourceName = ""
-    @Published private(set) var sourceIcon: NSImage?
+final class NowPlayingController {
+    private(set) var track: NowPlayingTrack?
+    private(set) var artwork: NSImage?
+    private(set) var sourceName = ""
+    private(set) var sourceIcon: NSImage?
+    private(set) var error: String?
+
     private var commandPending = false
-    @Published private(set) var error: String?
     private var listener: Process?
     private var command: Process?
     private var commandTimeout: DispatchWorkItem?
     private var decoder = MediaStreamDecoder()
+    private var observers: [UUID: () -> Void] = [:]
+
+    @discardableResult
+    func addObserver(_ handler: @escaping () -> Void) -> UUID {
+        let token = UUID()
+        observers[token] = handler
+        return token
+    }
+
+    func removeObserver(_ token: UUID) {
+        observers.removeValue(forKey: token)
+    }
+
+    private func notify() {
+        for handler in observers.values {
+            handler()
+        }
+    }
 
     func start() {
         guard listener == nil else { return }
-        error = nil
+        if error != nil { error = nil; notify() }
         decoder = MediaStreamDecoder()
         do {
             let process = try makeProcess(["stream", "--micros", "--debounce=100"])
@@ -33,6 +51,7 @@ final class NowPlayingController: ObservableObject {
                     } catch {
                         self.stop()
                         self.error = "Could not read playback information. Reopen the controls to try again."
+                        self.notify()
                     }
                 }
             }
@@ -41,6 +60,7 @@ final class NowPlayingController: ObservableObject {
                     guard let self, self.listener === process else { return }
                     self.stop()
                     self.error = "Playback information is unavailable. Reopen the controls to try again."
+                    self.notify()
                 }
             }
             listener = process
@@ -48,6 +68,7 @@ final class NowPlayingController: ObservableObject {
         } catch {
             stop()
             self.error = "Playback controls could not start. Try reopening the app."
+            notify()
         }
     }
 
@@ -98,6 +119,7 @@ final class NowPlayingController: ObservableObject {
             sourceIcon = app?.icon
         }
         track = update
+        notify()
     }
 
     private func makeProcess(_ arguments: [String]) throws -> Process {
@@ -121,7 +143,7 @@ final class NowPlayingController: ObservableObject {
         guard listener?.isRunning == true, track != nil, !commandPending else { return }
         do {
             let process = try makeProcess(arguments)
-            error = nil
+            if error != nil { error = nil; notify() }
             commandPending = true
             command = process
             process.terminationHandler = { [weak self] process in
@@ -131,7 +153,10 @@ final class NowPlayingController: ObservableObject {
                     self.commandTimeout = nil
                     self.command = nil
                     self.commandPending = false
-                    if process.terminationStatus != 0 { self.error = "The playback command failed. Try again." }
+                    if process.terminationStatus != 0 {
+                        self.error = "The playback command failed. Try again."
+                        self.notify()
+                    }
                 }
             }
             try process.run()
@@ -139,6 +164,7 @@ final class NowPlayingController: ObservableObject {
                 guard let self, self.command === process, process.isRunning else { return }
                 process.terminate()
                 self.error = "The player did not respond. Try again."
+                self.notify()
             }
             commandTimeout = timeout
             DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: timeout)
@@ -146,6 +172,7 @@ final class NowPlayingController: ObservableObject {
             command = nil
             commandPending = false
             self.error = "The playback command could not start. Try again."
+            notify()
         }
     }
 }

@@ -1,6 +1,8 @@
 # Redmi Buds Bar
 
-A small native macOS menu bar app for REDMI Buds 8 Pro. Verified with a Chinese-market pair, product ID `0x50E3`, on firmware `1.2.3.6` and `1.2.3.7`.
+A small native macOS menu bar app for **REDMI Buds 8 Pro and HUAWEI FreeBuds SE 4 ANC**. Redmi support is verified with a Chinese-market pair, product ID `0x50E3`, on firmware `1.2.3.6` and `1.2.3.7`. Huawei support is verified with model `BTFT0026`, firmware `1.9.0.199`.
+
+Huawei support is currently in the source/local build; the existing public 0.5.0 downloads predate it. Build with `./script/build_and_run.sh` to use both models.
 
 ## Download
 
@@ -12,11 +14,28 @@ brew install --cask robin-liquidium/tap/redmi-buds-bar
 
 Requires macOS 14 or later. Public releases contain a universal app for Apple silicon and Intel. Install it in Applications, pair your earbuds, and open the app.
 
-## iPhone app
+## Huawei controls on Mac
+
+The app automatically detects the connected supported model. If both models are connected, an Earbuds picker selects which pair to control. The app keeps its existing name, bundle identity, login settings and Redmi functionality.
+
+- Left, right and case batteries with separate charging indicators.
+- Off, transparency and noise cancelling, plus Comfort, Balanced, Ultra and Dynamic ANC levels.
+- Separate left/right double taps, triple taps and touch-and-hold assignments, filtered by the device's reported actions. This pair does not offer None for double taps; triple taps and holds do.
+- A shared hold-to-cycle noise-mode setting; this firmware changes both earbuds together.
+- A separate double-tap call-controls toggle. Configuration writes are verified; actual call handling remains a user test.
+- Default, Bass, Treble and Voices EQ presets, plus saved custom 10-band EQ with −6…+6 dB gains, editing and deletion.
+- Low latency and wind noise reduction.
+- The existing Now Playing card and playback controls.
+
+Open **Settings → Earbud settings…** for gestures and sound options. Every change reads fresh state and verifies an independent readback. Reversible live tests passed and restored the starting settings; a temporary custom preset was deleted after testing. UI testing, physical gestures/calls, long-term reconnect and sleep/wake testing remain with the user.
+
+Huawei firmware installation, find sounds, fit tests, in-ear detection, dual connection, single-tap and swipe assignments are not implemented. Use Huawei Audio Connect for firmware updates. See [Huawei protocol findings and verification scope](HUAWEI_PROTOCOL.md). Huawei iPhone support is deferred; the iPhone app remains Redmi-only.
+
+## iPhone app (Redmi)
 
 The native [iPhone app](iOS/README.md) uses direct Bluetooth LE for noise modes, ANC strength, transparency presets and battery levels. It includes one cycling Control Center button with a mode-specific icon, optional individual controls and Shortcuts actions. Official Xiaomi firmware discovery, download and installation work without an account; a complete 1.2.3.6 → 1.2.3.7 update was verified on the Chinese model. Requires iOS 26 or later. Releases from 0.5.0 include a separate unsigned IPA with the controls extension; [sideloading requires your own signing and shared App Group](iOS/SIDELOADING.md). You can also build from Xcode. The Mac DMG is a separate download.
 
-## Working features
+## Redmi controls
 
 - Now Playing card with artwork, track, artist, and source app, plus previous, play/pause, next, and a seek bar.
 - Click the source app name to open it. Press Space while the popover is open to play or pause.
@@ -36,11 +55,11 @@ The native [iPhone app](iOS/README.md) uses direct Bluetooth LE for noise modes,
 - Checks Bluetooth connection status every 2 seconds, with 0.2 seconds of timer tolerance to help macOS save power. Battery and control polling stays at 30 seconds.
 - Confirms a mode change only after the earbuds acknowledge it and a separate query matches it.
 
-The earbuds icon appears in the menu bar only while your REDMI Buds 8 Pro are connected. Enable **Always show menu bar icon** in the settings menu to keep it visible when disconnected. The preference is saved across launches and is off by default. Reopen the app from Applications while the icon is hidden to access its controls and settings.
+The earbuds icon appears in the menu bar only while a supported pair is connected. Enable **Always show menu bar icon** in the settings menu to keep it visible when disconnected. The preference is saved across launches and is off by default. Reopen the app from Applications while the icon is hidden to access its controls and settings.
 
 The menu uses SwiftUI's native MenuBarExtra window style, letting macOS draw its outer shape and material. Packaging records the actual build SDK while retaining the macOS 14 deployment target, so current macOS versions use their current appearance. The app runs without a Dock icon. Use the settings menu to enable **Launch at login**, manage automatic updates, or check for a new version.
 
-## Earbud settings
+## Redmi earbud settings
 
 Choose **Settings → Earbud settings…** on Mac or **Earbud settings** on iPhone. Both use the same model-specific settings codec and offer:
 
@@ -78,13 +97,14 @@ The script builds a release executable, packages `outputs/RedmiBudsBar.app`, sig
 swift test
 ```
 
-Thirty-one Swift tests cover captured packets, fragmentation, combined broadcasts, invalid lengths/trailers, battery sentinels, noise commands, earbud settings, playback updates and timing, firmware integrity/version validation, serialized writes across Bluetooth MTUs, and pending connection recovery. Eleven Python tests cover release state and unsigned iPhone packaging.
+Forty Swift tests cover captured packets, fragmentation, combined broadcasts, invalid lengths/trailers, battery sentinels, noise commands, earbud settings, playback updates and timing, firmware integrity/version validation, serialized writes across Bluetooth MTUs, pending connection recovery, Huawei framing/capabilities, custom EQ, model-gated writes and readback. Eleven Python tests cover release state and unsigned iPhone packaging.
 
 The `budsctl` executable shares the app's transport and protocol implementation. Quit the menu bar app before using it so two clients do not compete for the control channel.
 
 ```sh
 swift run budsctl firmware-check   # discovery/download/readiness only; never installs
 swift run budsctl status
+swift run budsctl gestures           # read settings for the connected supported model
 swift run budsctl transparency
 swift run budsctl off
 swift run budsctl anc
@@ -92,13 +112,15 @@ swift run budsctl anc 9              # wire strength 9 (UI level 10)
 swift run budsctl transparency 2    # Ambient
 ```
 
+For Huawei ANC, strength values are 0 Balanced, 1 Comfort, 2 Ultra and 3 Dynamic; transparency has no strength argument. The explicit `huawei-smoke` and `huawei-eq-smoke` diagnostic commands change settings, verify readback and restore the originals. They are not read-only. The EQ diagnostic uses an unused temporary slot and deletes it afterwards.
+
 The Codex Run action uses the same build script.
 
 ## Limits
 
 - Playback integration uses the private macOS MediaRemote framework through the bundled [MediaRemote Adapter](https://github.com/ungive/mediaremote-adapter). Future macOS updates may break it. Only media that apps publish to the system's Now Playing service is shown; controls depend on the source app's support.
-- Earbud settings expose only fields supported by the verified model. Call answer/end/reject behavior and renaming are not configurable here.
-- Switching back to a mode preserves its last strength read during this app session. Before observing ANC/transparency in the current session, the defaults are the verified ANC value 19 and standard transparency 0.
+- Earbud settings expose only fields supported by the verified model. Redmi call behavior has no identified override; Huawei has the separate double-tap call toggle described above. Rename either model in system Bluetooth settings.
+- Redmi remembers the last observed strength during the app session; before observing ANC/transparency, its defaults are ANC 19 and transparency 0. Huawei mode changes preserve the strength remembered by the earbuds.
 - A dash for the case means its battery is unavailable, not empty.
 - Reconnect handling is implemented; repeated sleep/wake and multipoint handoff behavior still need daily-use testing.
 - A future firmware or another regional variant could require a different handshake. This version reports connection/read errors rather than attempting undocumented authentication.
@@ -106,7 +128,7 @@ The Codex Run action uses the same build script.
 
 ## Privacy and diagnostics
 
-No account, analytics, or phone is needed. Sparkle checks for signed updates at `buds.robin.build` and downloads them from GitHub; you can disable automatic updates in settings. Firmware checks and downloads contact Xiaomi's official service and CDN. Bluetooth data stays on your Mac. It talks to paired devices whose name matches REDMI Buds 8 Pro, using Apple's IOBluetooth framework.
+No account, analytics, or phone is needed. Sparkle checks for signed updates at `buds.robin.build` and downloads them from GitHub; you can disable automatic updates in settings. Firmware checks and downloads contact Xiaomi's official service and CDN. Bluetooth data stays on your Mac. It talks to paired REDMI Buds 8 Pro and HUAWEI FreeBuds SE 4 ANC using Apple's IOBluetooth framework. Verified addresses allow previously identified earbuds to be renamed. Huawei settings are enabled only after the device reports model BTFT0026.
 
 Now Playing metadata and artwork stay local and are not logged. The bundled BSD-licensed media adapter runs through `/usr/bin/perl` only while the controls are visible. No media service account or browser extension is needed.
 
@@ -115,6 +137,8 @@ Controls are created when opened and released when closed. Closing the player al
 A local diagnostic log is written to `~/Library/Logs/RedmiBudsBar.log`, reset on launch and capped at approximately 256 KB. It contains protocol packets and status, not audio. Firmware operations log command metadata rather than firmware payloads. The app sends firmware-installation commands only after the explicit **Update earbuds** action and never sends factory-reset commands. Normal controls preserve the Bluetooth audio connection; an explicit firmware check or update can reconnect the paired buds when needed.
 
 ## Research and attribution
+
+Huawei findings, source revisions and test scope are in [HUAWEI_PROTOCOL.md](HUAWEI_PROTOCOL.md). The adapted GPL Huawei codec is attributed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 See `PROTOCOL.md` for verified commands and evidence. Existing Xiaomi protocol research and BudsLink pointed to the service and configuration fields. This Swift implementation uses those protocol facts and independently captured responses; no third-party authentication code or binary is bundled.
 

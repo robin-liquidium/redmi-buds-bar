@@ -31,6 +31,10 @@ public struct NoiseSetting: Equatable, Codable {
 public struct Battery: Equatable, Codable {
     public let percent: Int
     public let charging: Bool
+    public init?(percent: UInt8, charging: Bool) {
+        guard percent <= 100 else { return nil }
+        self.percent = Int(percent); self.charging = charging
+    }
     public init?(_ byte: UInt8) {
         guard byte != 0xff, byte & 0x7f <= 100 else { return nil }
         percent = Int(byte & 0x7f)

@@ -87,4 +87,31 @@ final class ConnectionTests: XCTestCase {
         controller.sdpQueryComplete(device, status: kIOReturnSuccess)
         XCTAssertEqual(device.opens, 2)
     }
+
+    func testControlSocketAcknowledgesCompleteCommands() {
+        let sockPath = NSTemporaryDirectory() + "redmi-test-\(UUID().uuidString).sock"
+        var received: [String] = []
+        guard let server = ControlSocketServer(path: sockPath, onCommand: { cmd in
+            received.append(cmd)
+        }) else {
+            XCTFail("Failed to bind test control socket")
+            return
+        }
+        defer { server.closeSocket() }
+
+        let group = DispatchGroup()
+        var delivered = false
+        group.enter()
+        DispatchQueue.global().async {
+            delivered = InstanceControl.sendCommand("show", path: sockPath)
+            group.leave()
+        }
+        let deadline = Date().addingTimeInterval(2)
+        while received.isEmpty, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        _ = group.wait(timeout: .now() + 2)
+        XCTAssertTrue(delivered)
+        XCTAssertEqual(received, ["show"])
+    }
 }
