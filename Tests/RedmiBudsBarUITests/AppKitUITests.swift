@@ -8,6 +8,11 @@ import XCTest
 /// zero focus stealing, zero Bluetooth I/O).
 @MainActor
 final class AppKitUITests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        _ = NSApplication.shared
+    }
+
     private func makeSettings() -> (AppSettings, UserDefaults, String) {
         let suite = "build.robin.redmibudsbar.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
