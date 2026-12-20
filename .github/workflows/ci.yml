@@ -1,44 +1,66 @@
 name: CI
-on: [push, pull_request]
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   app:
     runs-on: macos-26
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - run: swift test
       - run: python3 -m unittest discover -s Tests -p 'test_*.py'
       - run: ./script/package_app.sh --universal
+
   ios:
     runs-on: macos-26
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - run: xcodebuild -project iOS/RedmiBuds.xcodeproj -scheme RedmiBuds -configuration Release -destination 'generic/platform=iOS Simulator' -derivedDataPath work/ios-ci CODE_SIGNING_ALLOWED=NO build
       - run: python3 script/package_ios.py
+
   website:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: website
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.4
       - run: bun install --frozen-lockfile
-        working-directory: website
       - run: bun run fmt:check
-        working-directory: website
       - run: bun run lint
-        working-directory: website
       - run: bun run check
-        working-directory: website
       - run: bun run build
-        working-directory: website
+
   secrets:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: trufflesecurity/trufflehog@main
         with:
           extra_args: --results=verified,unknown

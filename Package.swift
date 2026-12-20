@@ -45,6 +45,7 @@ let package = Package(
         ),
         .testTarget(name: "BudsCoreTests", dependencies: ["BudsCore"]),
         .testTarget(name: "MediaCoreTests", dependencies: ["MediaCore"]),
+        .testTarget(name: "RedmiBudsBarUITests", dependencies: ["RedmiBudsBarUI", "BudsCore", "MediaCore"]),
     ],
     swiftLanguageModes: [.v5]
 )
