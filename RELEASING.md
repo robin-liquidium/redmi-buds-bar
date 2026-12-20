@@ -15,9 +15,9 @@ The app is GPL-3.0. Sparkle retains its upstream license inside the bundled fram
 
 GitHub Actions uses six repository secrets: `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD`, `APP_STORE_CONNECT_KEY_P8_BASE64`, `APP_STORE_CONNECT_KEY_ID`, `APP_STORE_CONNECT_ISSUER_ID`, and `SPARKLE_PRIVATE_KEY`.
 
-The Apple Developer ID identity is `Developer ID Application: Robin Obermaier (5S5288W3R7)`. The Sparkle private key has its own `redmi-buds-bar` account in Robin's macOS login Keychain. Preserve it for all future releases; never generate a replacement casually. The public key is committed in `script/package_app.sh`.
+The Apple Developer ID identity is `Developer ID Application: Robin Obermaier (5S5288W3R7)`. The Sparkle private key has its own `redmi-buds-bar` account in the release Mac's macOS login Keychain. Preserve it for all future releases; never generate a replacement casually. The public key is committed in `script/package_app.sh`.
 
-The final distribution step runs on a Mac with `gh`, `bun`, Homebrew, Swift, and Wrangler authentication. Cloudflare account: `81b27ab7c6fe3a3b3a0e6d31f7d2a381`; Worker: `redmi-buds-bar-website`; custom domain: `buds.robin.build`.
+The final distribution step runs on a Mac with `gh`, `bun`, Homebrew, Swift, and Cloudflare (`cf`) authentication. Set `CLOUDFLARE_ACCOUNT_ID` in the environment if multiple Cloudflare accounts are authenticated; Worker: `redmi-buds-bar-website`; custom domain: `buds.robin.build`.
 
 ## Release sequence
 

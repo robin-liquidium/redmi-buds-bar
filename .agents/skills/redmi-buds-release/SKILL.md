@@ -29,7 +29,7 @@ For ambiguous submissions or rejection, follow `RELEASING.md`. Report Apple's ac
 
 ## Finish distribution
 
-Once the release is public, run `python3 script/finalize_release.py vVERSION` from clean main on Robin's Mac. It verifies the release checksums, unsigned device IPA and Control Center extension, Sparkle signatures, and notarized DMG; commits the feed and website changelog; deploys Astro to Cloudflare; verifies the live feed byte-for-byte; updates `robin-liquidium/homebrew-tap`; and fetches the cask through Homebrew.
+Once the release is public, run `python3 script/finalize_release.py vVERSION` from clean main on the release Mac (with `CLOUDFLARE_ACCOUNT_ID` set if multiple Cloudflare accounts are authenticated). It verifies the release checksums, unsigned device IPA and Control Center extension, Sparkle signatures, and notarized DMG; commits the feed and website changelog; deploys Astro to Cloudflare; verifies the live feed byte-for-byte; updates `robin-liquidium/homebrew-tap`; and fetches the cask through Homebrew.
 
 This step uses local GitHub/Cloudflare authentication and the `redmi-buds-bar` Sparkle key in macOS Keychain. No Cloudflare token is stored in the public repository. The script is safe to rerun after an interrupted deploy; inspect and commit any generated feed/changelog changes first if a build failed before its commit.
 
