@@ -105,6 +105,39 @@ public final class BudsController: NSObject, IOBluetoothRFCOMMChannelDelegate {
         super.init()
     }
 
+    /// Creates an isolated controller with zero Bluetooth hardware queries or system notifications.
+    public static func makeForTesting() -> BudsController {
+        BudsController(pairedDevices: { [] }, useSystemNotifications: false)
+    }
+
+    /// Injects deterministic connection, battery, noise, and model state for headless UI tests.
+    public func applyMockStateForTesting(
+        model: EarbudModel,
+        availableModels: [EarbudModel] = [],
+        connected: Bool,
+        status: String,
+        noise: NoiseSetting? = nil,
+        left: Battery? = nil,
+        right: Battery? = nil,
+        caseBattery: Battery? = nil,
+        firmware: String = "",
+        lastError: String? = nil
+    ) {
+        batch {
+            self.model = model
+            self.availableModels = availableModels
+            self.connected = connected
+            self.bluetoothConnected = connected
+            self.status = status
+            self.noise = noise
+            self.left = left
+            self.right = right
+            self.caseBattery = caseBattery
+            self.firmware = firmware
+            self.lastError = lastError
+        }
+    }
+
     /// Enables or disables periodic 30-second state refreshes. Only enable while a controls
     /// popover or window is actually visible so idle mode incurs zero timers or RFCOMM wakeups.
     public func setActiveMonitoring(_ active: Bool) {
